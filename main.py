@@ -1,25 +1,28 @@
 import os
+from typing import List
+
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 
 load_dotenv()
+
 from langchain.agents import create_agent
-from langchain.tools import tool
+from langchain.agents.structured_output import ToolStrategy
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from langchain_tavily import TavilySearch
 
 
-# @tool 
-# def search(query: str) -> str:
-#     """
-#     Tool that searches the web for information
-#     Args:
-#         query: The query to search for
-#     Returns:
-#         The search results
-#     """
-#     print(f"Searching the web for {query}")
-#     return tavily.search(query=query)
+class Source(BaseModel):
+    """[EN] One cited source / [中] 一条引用来源"""
+    url: str = Field(description="The URL of the source")
+
+
+class AgentResponse(BaseModel):
+    """[EN] Final structured answer / [中] 最终结构化答案"""
+    answer: str = Field(description="The agent's answer to the query")
+    sources: List[Source] = Field(default_factory=list, description="Sources used for the answer")
+
 
 llm = ChatOpenAI(
     model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
@@ -28,12 +31,35 @@ llm = ChatOpenAI(
     temperature=0,
 )
 
-tools = [TavilySearch()]
-agent = create_agent(model = llm,tools = tools)
+search = TavilySearch(max_results=3, include_raw_content=False)
+
+SYSTEM_PROMPT = """You are a research assistant. You have exactly two tools:
+- `tavily_search`: search the web
+- `AgentResponse`: submit the final answer (the ONLY way to finish)
+
+Hard rules:
+1. Call `tavily_search` at most 2 times. One good query is usually enough.
+2. Stop searching as soon as you have any usable results. Partial is acceptable.
+3. If you cannot find all 3 postings, report the ones you found and state how many are missing.
+4. Never invent urls, company names or salaries.
+5. Finish by calling `AgentResponse` exactly once. Never answer in plain text.
+"""
+
+agent = create_agent(
+    model=llm,
+    tools=[search],
+    system_prompt=SYSTEM_PROMPT,                              # ← 关键：必须传进去
+    response_format=ToolStrategy(AgentResponse, handle_errors=False),
+)
+
 
 def main():
-    print("Hello from langgraph!")
-    result = agent.invoke({"messages":[HumanMessage(content="search for 3 job posting for an ai engineer using langchain in HK on linkedin (they are still hiring)and list their details")]})
-    print(result["messages"][-1].content)
+    result = agent.invoke(
+        {"messages": [HumanMessage(content="search for 3 job posting for an ai engineer using langchain in HK on linkedin and list their details")]},
+        config={"recursion_limit": 40},                        # ← 关键：留余量
+    )
+    print(result["structured_response"].model_dump_json(indent=2))
+
+
 if __name__ == "__main__":
     main()
