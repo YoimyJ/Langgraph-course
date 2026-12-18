@@ -18,10 +18,17 @@ class Source(BaseModel):
     url: str = Field(description="The URL of the source")
 
 
+class Posting(BaseModel):
+    """One job posting """
+    company: str = Field(description="Hiring company")
+    role: str = Field(description="Job title")
+    location: str = Field(description="City / district")
+    url: str = Field(description="Job posting URL")
+    posted: str = Field(default="unknown", description="Posting date or relative time, e.g. '5 days ago'")
+
 class AgentResponse(BaseModel):
-    """[EN] Final structured answer / [中] 最终结构化答案"""
-    answer: str = Field(description="The agent's answer to the query")
-    sources: List[Source] = Field(default_factory=list, description="Sources used for the answer")
+    summary: str = Field(description="One-paragraph summary")
+    postings: List[Posting] = Field(default_factory=list, description="Job postings found")
 
 
 llm = ChatOpenAI(
